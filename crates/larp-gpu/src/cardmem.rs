@@ -49,6 +49,7 @@ use std::time::{Duration, Instant};
 use crate::hostmem::Pool;
 
 pub(crate) mod placeline;
+mod spills;
 
 /// What may be done with a pool's memory when the use nears the target
 /// (module comment), in the order it is done.

@@ -118,22 +118,29 @@ pub(crate) fn mover() {
     let available = if frame < until { 0 } else { super::placement_room() };
     let headroom = CALM.lock().unwrap_or_else(|e| e.into_inner())
         .room(frame, until, super::pressure_level(), available);
-    let candidates: Vec<_> = {
+    let (candidates, candidate_count) = {
         let mut spills = SPILLS.lock().unwrap_or_else(|e| e.into_inner());
-        let mut candidates = Vec::new();
-        spills.retain(|weak| {
-            let Some(copy) = weak.upgrade() else { return false };
+        super::spills::collect(&mut spills, headroom != 0, |copy| {
             if copy.place.recent(frame) {
-                candidates.push(copy);
-                true
+                super::spills::State::Candidate
+            } else if copy.place.eligible() {
+                super::spills::State::Keep
             } else {
-                copy.place.eligible()
+                super::spills::State::Drop
             }
-        });
-        candidates
+        })
     };
     #[cfg(feature = "diagnostics")]
-    let mut pass = pressure_log::window().and_then(|window| window.begin(candidates.len()));
+    let mut pass = pressure_log::window().and_then(|window| window.begin(candidate_count));
+    #[cfg(not(feature = "diagnostics"))]
+    let _ = candidate_count;
+    if headroom == 0 {
+        #[cfg(feature = "diagnostics")]
+        if let Some(p) = pass {
+            p.finish(0, 0);
+        }
+        return;
+    }
     if candidates.is_empty() {
         return;
     }
