@@ -29,7 +29,12 @@ installed. Compiler jobs are capped at four for memory headroom on 16 GB PCs.
 
 The scripts place their downloads, temporary files, logs, shader cache and
 title data in the checkout. No driver-profile installation is requested. The
-game directory supplies the input files. Profile settings and saves live under
+workspace environment explicitly sets `LARP_WORKSPACE_DATA=1`: the runtime
+then permits only this compiled checkout's ignored `.cache`, `cache`, `data`
+and `logs` roots. Source directories and nested source trees remain refused;
+without the opt-in, the entire source tree remains refused as before. This
+also lets synthetic cache tests use the local temporary directory.
+The game directory supplies the input files. Profile settings and saves live under
 `data/rtx-6gb-quality`; existing settings there are preserved. F10 edits this
 local copy. The run script clears inherited `LARP_*` overrides in its process
 before applying the profile. Preparation uses the same settings as play.

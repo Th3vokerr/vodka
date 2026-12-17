@@ -1,9 +1,12 @@
-//! Rule #1, enforced at runtime: game-derived data never lands in the repo.
+//! Game-derived data stays out of source directories.
 //!
 //! Everything larp produces from the user's files (converted assets,
 //! prepared images, shader caches, crash dumps) is as much "from the game"
 //! as the files themselves. Every tool that writes such output must call
 //! [`ensure_outside_repo`] on the destination first.
+//! By default the entire repository is refused. An explicit workspace-local
+//! run (`LARP_WORKSPACE_DATA=1`) may use only the compiled checkout's ignored
+//! `.cache`, `cache`, `data` and `logs` directories.
 
 use std::path::{Component, Path, PathBuf};
 
@@ -30,27 +33,38 @@ pub enum PolicyError {
     },
 }
 
-/// Returns `Ok` only if `path` is outside every larp source tree.
+/// Refuses source-tree outputs, except explicitly enabled workspace data roots.
 ///
 /// `path` does not have to exist yet. Two checks are made:
 /// 1. it is not below the source tree this binary was built from;
 /// 2. none of its ancestors contains the [`ROOT_MARKER`] file (catches
 ///    other clones/copies of the repository).
 pub fn ensure_outside_repo(path: &Path) -> Result<(), PolicyError> {
-    let resolved = resolve(path)?;
+    check_destination(path, std::env::var_os("LARP_WORKSPACE_DATA").is_some_and(|v| v == "1"))
+}
 
-    if let Ok(root) = std::fs::canonicalize(compiled_workspace_root())
+fn check_destination(path: &Path, allow_workspace_data: bool) -> Result<(), PolicyError> {
+    let resolved = resolve(path)?;
+    let compiled_root = std::fs::canonicalize(compiled_workspace_root()).ok();
+    let allowed_root = compiled_root.as_deref().filter(|root| {
+        allow_workspace_data && resolved.strip_prefix(root).is_ok_and(|relative| {
+            matches!(relative.components().next(), Some(Component::Normal(name))
+                if [".cache", "cache", "data", "logs"].iter().any(|allowed| name == *allowed))
+        })
+    });
+    if let Some(root) = &compiled_root
         && root.join(ROOT_MARKER).is_file()
-        && resolved.starts_with(&root)
+        && resolved.starts_with(root)
+        && allowed_root.is_none()
     {
         return Err(PolicyError::InsideRepo {
             path: path.to_path_buf(),
-            root,
+            root: root.clone(),
         });
     }
 
     for ancestor in resolved.ancestors() {
-        if ancestor.join(ROOT_MARKER).is_file() {
+        if ancestor.join(ROOT_MARKER).is_file() && Some(ancestor) != allowed_root {
             return Err(PolicyError::InsideRepo {
                 path: path.to_path_buf(),
                 root: ancestor.to_path_buf(),
@@ -121,7 +135,7 @@ fn resolve(path: &Path) -> Result<PathBuf, PolicyError> {
 
 #[cfg(test)]
 mod tests {
-    use super::{PolicyError, ROOT_MARKER, ensure_outside_repo};
+    use super::{PolicyError, ROOT_MARKER, check_destination, compiled_workspace_root, ensure_outside_repo};
     use crate::Scratch;
     use std::path::Path;
 
@@ -130,6 +144,28 @@ mod tests {
             ensure_outside_repo(path),
             Err(PolicyError::InsideRepo { .. })
         )
+    }
+
+    #[test]
+    fn workspace_data_requires_opt_in_and_only_allows_generated_roots() {
+        let root = compiled_workspace_root();
+        for generated in [".cache", "cache", "data", "logs"] {
+            let path = root.join(generated).join("policy-fixture/not-created");
+            assert!(matches!(check_destination(&path, false), Err(PolicyError::InsideRepo { .. })));
+            check_destination(&path, true).unwrap();
+        }
+        for source in ["", "crates", "shaders", "target", "cache-other", "data.rs", "cache/../crates"] {
+            assert!(matches!(check_destination(&root.join(source), true), Err(PolicyError::InsideRepo { .. })), "{source}");
+        }
+    }
+
+    #[test]
+    fn workspace_opt_in_does_not_allow_a_nested_source_tree() {
+        let scratch = Scratch::new("nested-data-policy");
+        let copy = scratch.0.join("copy");
+        std::fs::create_dir(&copy).unwrap();
+        std::fs::write(copy.join(ROOT_MARKER), b"").unwrap();
+        assert!(matches!(check_destination(&copy.join("cache"), true), Err(PolicyError::InsideRepo { .. })));
     }
 
     #[test]

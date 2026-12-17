@@ -11,6 +11,7 @@ $env:LOCALAPPDATA = Join-Path $workspaceRoot '.cache/profile/local'
 $env:APPDATA = Join-Path $workspaceRoot '.cache/profile/roaming'
 $env:LARP_CACHE_DIR = Join-Path $workspaceRoot 'cache'
 $env:LARP_DATA_DIR = Join-Path $workspaceRoot 'data'
+$env:LARP_WORKSPACE_DATA = '1'
 $env:npm_config_cache = Join-Path $workspaceRoot '.cache/npm'
 $env:PYTHONDONTWRITEBYTECODE = '1'
 

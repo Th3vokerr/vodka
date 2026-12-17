@@ -1489,6 +1489,24 @@ mod tests {
 
     #[test]
     fn flush_waits_for_writes_on_every_shard() -> std::io::Result<()> {
+        // DIR, the writer pool and its counters live for the entire process.
+        // Installing this fixture in the parallel suite also caches pipelines
+        // made by unrelated hardware tests, which can enqueue after end().
+        // Give this test exclusive ownership of both the producers and cache.
+        const CHILD: &str = "LARP_TEST_BLOB_FLUSH_CHILD";
+        if std::env::var_os(CHILD).is_none() {
+            let output = std::process::Command::new(std::env::current_exe()?)
+                .args(["--exact", "pipeline::blobs::tests::flush_waits_for_writes_on_every_shard"])
+                .env(CHILD, "1")
+                .output()?;
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            assert!(
+                output.status.success() && stdout.contains("1 passed"),
+                "isolated blob flush test: {stdout}\n{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            return Ok(());
+        }
         let root = std::env::temp_dir().join(format!("larp-blob-writers-{}", std::process::id()));
         std::fs::create_dir(&root)?;
         use_pipeline_cache(root.clone());
